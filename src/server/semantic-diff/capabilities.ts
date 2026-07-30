@@ -1,0 +1,177 @@
+import type { Dialect } from "@/shared/types";
+
+export type Capability =
+  | "structured_data"
+  | "join"
+  | "aggregation"
+  | "parameterized_query"
+  | "full_text_search"
+  | "lookbehind"
+  | "backreferences"
+  | "unicode_property"
+  | "file_filtering"
+  | "multiline"
+  | "case_insensitive"
+  | "schema_awareness"
+  | "graph_traversal"
+  | "nested_documents"
+  | "json_transformation";
+
+export type CapabilitySupport = "full" | "partial" | "none";
+
+export const CAPABILITY_MATRIX: Record<Dialect, Record<Capability, CapabilitySupport>> = {
+  "javascript-regex": {
+    structured_data: "none",
+    join: "none",
+    aggregation: "none",
+    parameterized_query: "none",
+    full_text_search: "partial",
+    lookbehind: "full",
+    backreferences: "full",
+    unicode_property: "full",
+    file_filtering: "none",
+    multiline: "full",
+    case_insensitive: "full",
+    schema_awareness: "none",
+    graph_traversal: "none",
+    nested_documents: "none",
+    json_transformation: "none",
+  },
+  postgresql: {
+    structured_data: "full",
+    join: "full",
+    aggregation: "full",
+    parameterized_query: "full",
+    full_text_search: "partial",
+    lookbehind: "none",
+    backreferences: "none",
+    unicode_property: "none",
+    file_filtering: "none",
+    multiline: "none",
+    case_insensitive: "full",
+    schema_awareness: "full",
+    graph_traversal: "none",
+    nested_documents: "none",
+    json_transformation: "partial",
+  },
+  ripgrep: {
+    structured_data: "none",
+    join: "none",
+    aggregation: "none",
+    parameterized_query: "none",
+    full_text_search: "full",
+    lookbehind: "partial",
+    backreferences: "partial",
+    unicode_property: "partial",
+    file_filtering: "full",
+    multiline: "full",
+    case_insensitive: "full",
+    schema_awareness: "none",
+    graph_traversal: "none",
+    nested_documents: "none",
+    json_transformation: "none",
+  },
+  elasticsearch: {
+    structured_data: "full",
+    join: "partial",
+    aggregation: "full",
+    parameterized_query: "none",
+    full_text_search: "full",
+    lookbehind: "none",
+    backreferences: "none",
+    unicode_property: "none",
+    file_filtering: "none",
+    multiline: "none",
+    case_insensitive: "full",
+    schema_awareness: "partial",
+    graph_traversal: "none",
+    nested_documents: "full",
+    json_transformation: "none",
+  },
+  mongodb: {
+    structured_data: "full",
+    join: "partial",
+    aggregation: "full",
+    parameterized_query: "none",
+    full_text_search: "partial",
+    lookbehind: "none",
+    backreferences: "none",
+    unicode_property: "none",
+    file_filtering: "none",
+    multiline: "none",
+    case_insensitive: "none",
+    schema_awareness: "partial",
+    graph_traversal: "none",
+    nested_documents: "full",
+    json_transformation: "none",
+  },
+  mysql: {
+    structured_data: "full",
+    join: "full",
+    aggregation: "full",
+    parameterized_query: "full",
+    full_text_search: "partial",
+    lookbehind: "none",
+    backreferences: "none",
+    unicode_property: "none",
+    file_filtering: "none",
+    multiline: "none",
+    case_insensitive: "full",
+    schema_awareness: "full",
+    graph_traversal: "none",
+    nested_documents: "none",
+    json_transformation: "partial",
+  },
+  jq: {
+    structured_data: "none",
+    join: "none",
+    aggregation: "partial",
+    parameterized_query: "none",
+    full_text_search: "none",
+    lookbehind: "none",
+    backreferences: "none",
+    unicode_property: "none",
+    file_filtering: "none",
+    multiline: "none",
+    case_insensitive: "none",
+    schema_awareness: "none",
+    graph_traversal: "none",
+    nested_documents: "full",
+    json_transformation: "full",
+  },
+  cypher: {
+    structured_data: "full",
+    join: "full",
+    aggregation: "partial",
+    parameterized_query: "none",
+    full_text_search: "none",
+    lookbehind: "none",
+    backreferences: "none",
+    unicode_property: "none",
+    file_filtering: "none",
+    multiline: "none",
+    case_insensitive: "none",
+    schema_awareness: "partial",
+    graph_traversal: "full",
+    nested_documents: "none",
+    json_transformation: "none",
+  },
+};
+
+export const CAPABILITY_DESCRIPTIONS: Record<Capability, string> = {
+  structured_data: "Làm việc trên dữ liệu có cấu trúc/bảng với cột có kiểu",
+  join: "Có thể kết hợp dữ liệu từ nhiều bảng/bộ sưu tập",
+  aggregation: "Hỗ trợ GROUP BY, COUNT, SUM và các phép tổng hợp tương tự",
+  parameterized_query: "Dùng placeholder tham số để tách code khỏi dữ liệu",
+  full_text_search: "Có thể tìm kiếm mẫu text trên nội dung",
+  lookbehind: "Hỗ trợ lookbehind assertion trong pattern",
+  backreferences: "Hỗ trợ backreference tới nhóm đã capture",
+  unicode_property: "Hỗ trợ Unicode property escape (\\p{...})",
+  file_filtering: "Có thể lọc file cần tìm",
+  multiline: "Có thể match trên nhiều dòng",
+  case_insensitive: "Hỗ trợ so khớp không phân biệt hoa thường",
+  schema_awareness: "Có thể kiểm tra theo schema/cấu trúc bảng đã biết",
+  graph_traversal: "Có thể duyệt quan hệ đồ thị giữa các node",
+  nested_documents: "Có thể truy vấn cấu trúc document lồng nhau",
+  json_transformation: "Có thể biến đổi và định dạng lại dữ liệu JSON",
+};
