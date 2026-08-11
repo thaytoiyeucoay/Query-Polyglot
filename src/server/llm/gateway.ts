@@ -11,6 +11,7 @@ export type LlmGatewayConfig = {
 export type LlmRequest = {
   systemPrompt: string;
   userPrompt: string;
+  history?: Array<{ role: "user" | "assistant"; content: string }>;
   jsonSchema?: Record<string, unknown>;
   signal?: AbortSignal;
 };

@@ -3,7 +3,7 @@ import type { JavascriptRegexOutput, ValidationResult } from "@/shared/types";
 
 const ALLOWED_FLAGS = new Set(["d", "g", "i", "m", "s", "u", "v", "y"]);
 
-const BACKTRACKING_PATTERNS = [
+export const BACKTRACKING_PATTERNS = [
   /(\+|\*|\{[0-9]+,\})\s*(\+|\*|\{[0-9]+,\})/,
   /\([^)]*(\+|\*)[^)]*\)\s*(\+|\*)/,
   /\(\?[^)]*\)\s*(\+|\*)/,

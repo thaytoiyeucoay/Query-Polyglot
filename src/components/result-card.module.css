@@ -39,6 +39,18 @@
   flex-shrink: 0;
 }
 
+.tag {
+  font-size: 0.6rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 0.1rem 0.4rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  color: var(--fg-muted);
+  background: var(--bg-subtle);
+}
+
 .badge {
   font-size: 0.65rem;
   font-weight: 700;

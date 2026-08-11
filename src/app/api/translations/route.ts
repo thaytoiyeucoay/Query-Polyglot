@@ -1,9 +1,49 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { translationRequestSchema } from "@/shared/api-schema";
-import { translate, TranslationError } from "@/server/orchestration/translate";
+import type { TranslationRequestInput } from "@/shared/api-schema";
+import { translate, refine, TranslationError } from "@/server/orchestration/translate";
+import { explain } from "@/server/orchestration/explain";
+import { translationOutputSchema } from "@/server/llm/output-schema";
 import { getRateLimiter, getClientIp } from "@/server/config/rate-limiter";
 import { logger } from "@/server/observability/logger";
+import type { Dialect, TranslationOutput } from "@/shared/types";
+
+async function runRefine(
+  data: TranslationRequestInput,
+  signal: AbortSignal,
+  requestId: string
+) {
+  const translations: TranslationOutput[] = [];
+  for (const raw of data.previous!.translations) {
+    const parsedOutput = translationOutputSchema.safeParse(raw);
+    if (parsedOutput.success) translations.push(parsedOutput.data);
+  }
+
+  logger.info("Refine request received", {
+    requestId,
+    baseMode: data.base!.mode ?? "nl",
+    refineDialects: data.refineDialects,
+    instructionLength: data.instruction!.length,
+  });
+
+  return refine({
+    base: {
+      ...data.base!,
+      sourceDialect: data.base!.sourceDialect as Dialect | undefined,
+      dialects: data.base!.dialects as Dialect[],
+    },
+    previous: {
+      normalizedIntent: data.previous!.normalizedIntent,
+      assumptions: data.previous!.assumptions,
+      translations,
+    },
+    instruction: data.instruction!,
+    refineDialects: data.refineDialects as Dialect[],
+    signal,
+    requestId,
+  });
+}
 
 export async function POST(request: NextRequest) {
   const requestId = `req_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
@@ -66,25 +106,38 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { prompt, dialects, context } = parsed.data;
+  const data = parsed.data;
 
   logger.info("Translation request received", {
     requestId,
     clientIp,
-    dialectCount: dialects.length,
-    promptLength: prompt.length,
+    mode: data.mode ?? "nl",
+    dialectCount: data.dialects?.length ?? 0,
+    promptLength: data.prompt?.length ?? 0,
+    sourceQueryLength: data.sourceQuery?.length ?? 0,
   });
 
   try {
-    const result = await translate({
-      prompt,
-      dialects: dialects as Array<
-        "javascript-regex" | "postgresql" | "mysql" | "ripgrep" | "elasticsearch" | "mongodb" | "jq" | "cypher"
-      >,
-      context,
-      signal: request.signal,
-      requestId,
-    });
+    const result =
+      data.mode === "refine"
+        ? await runRefine(data, request.signal, requestId)
+        : data.mode === "explain"
+          ? await explain({
+              dialect: data.sourceDialect as Dialect,
+              query: data.sourceQuery ?? "",
+              signal: request.signal,
+              requestId,
+            })
+          : await translate({
+            mode: data.mode,
+            prompt: data.prompt,
+            sourceDialect: data.sourceDialect as Dialect | undefined,
+            sourceQuery: data.sourceQuery,
+            dialects: data.dialects as Dialect[],
+            context: data.context,
+            signal: request.signal,
+            requestId,
+          });
 
     return NextResponse.json(result, {
       headers: {

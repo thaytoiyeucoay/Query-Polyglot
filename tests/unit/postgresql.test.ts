@@ -82,6 +82,18 @@ describe("postgresqlValidator", () => {
     expect(result.warnings.some((w) => w.code === "PARAMETER_MISMATCH")).toBe(true);
   });
 
+  it("warns PARAMETERS_MISSING when placeholders present but parameters empty", async () => {
+    const result = await postgresqlValidator.validate(
+      {
+        dialect: "postgresql",
+        query: "SELECT * FROM users WHERE email = $1 AND age > $2",
+        parameters: [],
+      },
+      ctx
+    );
+    expect(result.warnings.some((w) => w.code === "PARAMETERS_MISSING")).toBe(true);
+  });
+
   it("warns about SQL comments", async () => {
     const result = await postgresqlValidator.validate(
       {

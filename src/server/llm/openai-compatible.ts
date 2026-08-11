@@ -33,7 +33,7 @@ export class OpenAiCompatibleGateway implements LlmGateway {
       model: this.config.model,
       messages: [
         { role: "system", content: request.systemPrompt },
-        { role: "user", content: request.userPrompt },
+        ...(request.history ?? [{ role: "user" as const, content: request.userPrompt }]),
       ],
       temperature: 0.1,
       max_tokens: 4096,

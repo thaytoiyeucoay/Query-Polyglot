@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
-const { mockCheck, mockTranslate, TranslationError } = vi.hoisted(() => {
+const { mockCheck, mockTranslate, mockRefine, mockExplain, TranslationError } = vi.hoisted(() => {
   class TranslationError extends Error {
     readonly code: string;
     readonly retryable: boolean;
@@ -16,6 +16,8 @@ const { mockCheck, mockTranslate, TranslationError } = vi.hoisted(() => {
   return {
     mockCheck: vi.fn(),
     mockTranslate: vi.fn(),
+    mockRefine: vi.fn(),
+    mockExplain: vi.fn(),
     TranslationError,
   };
 });
@@ -27,7 +29,12 @@ vi.mock("@/server/config/rate-limiter", () => ({
 
 vi.mock("@/server/orchestration/translate", () => ({
   translate: mockTranslate,
+  refine: mockRefine,
   TranslationError,
+}));
+
+vi.mock("@/server/orchestration/explain", () => ({
+  explain: mockExplain,
 }));
 
 import { POST } from "@/app/api/translations/route";
@@ -45,6 +52,8 @@ function makeRequest(body: string): NextRequest {
 beforeEach(() => {
   mockCheck.mockReset();
   mockTranslate.mockReset();
+  mockRefine.mockReset();
+  mockExplain.mockReset();
   mockCheck.mockReturnValue({ allowed: true, remaining: 5, resetAt: Date.now() + 60_000 });
 });
 
@@ -114,5 +123,83 @@ describe("POST /api/translations", () => {
     expect(res.status).toBe(500);
     const json = await res.json();
     expect(json.error.code).toBe("INTERNAL_ERROR");
+  });
+
+  it("dispatches refine mode to refine(), not translate()", async () => {
+    mockRefine.mockResolvedValue({
+      requestId: "req_rf",
+      mode: "nl",
+      normalizedIntent: "x",
+      assumptions: [],
+      results: [],
+      semanticDiff: [],
+      refinedDialects: ["postgresql"],
+      meta: { model: "m", retried: false, durationMs: 1 },
+    });
+    const refineBody = JSON.stringify({
+      mode: "refine",
+      base: { mode: "nl", prompt: "tìm user", dialects: ["postgresql"] },
+      previous: {
+        normalizedIntent: "x",
+        assumptions: [],
+        translations: [{ dialect: "postgresql", query: "SELECT 1", parameters: [] }],
+      },
+      instruction: "giới hạn 20 dòng",
+      refineDialects: ["postgresql"],
+    });
+    const res = await POST(makeRequest(refineBody));
+    expect(res.status).toBe(200);
+    expect(mockRefine).toHaveBeenCalled();
+    expect(mockTranslate).not.toHaveBeenCalled();
+  });
+
+  it("returns 400 for refine missing instruction", async () => {
+    const refineBody = JSON.stringify({
+      mode: "refine",
+      base: { mode: "nl", prompt: "tìm user", dialects: ["postgresql"] },
+      previous: {
+        normalizedIntent: "x",
+        assumptions: [],
+        translations: [{ dialect: "postgresql", query: "SELECT 1", parameters: [] }],
+      },
+      refineDialects: ["postgresql"],
+    });
+    const res = await POST(makeRequest(refineBody));
+    expect(res.status).toBe(400);
+    expect(mockRefine).not.toHaveBeenCalled();
+  });
+
+  it("dispatches explain mode to explain()", async () => {
+    mockExplain.mockResolvedValue({
+      requestId: "req_ex",
+      mode: "explain",
+      dialect: "postgresql",
+      query: "SELECT 1",
+      validation: { status: "valid", errors: [], warnings: [], facts: [] },
+      summary: "Trả về 1 dòng.",
+      clauses: [],
+      warnings: [],
+      assumptions: [],
+      meta: { model: "m", durationMs: 1 },
+    });
+    const explainBody = JSON.stringify({
+      mode: "explain",
+      sourceDialect: "postgresql",
+      sourceQuery: "SELECT 1",
+    });
+    const res = await POST(makeRequest(explainBody));
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.mode).toBe("explain");
+    expect(mockExplain).toHaveBeenCalled();
+    expect(mockTranslate).not.toHaveBeenCalled();
+  });
+
+  it("returns 400 for explain missing sourceQuery", async () => {
+    const res = await POST(
+      makeRequest(JSON.stringify({ mode: "explain", sourceDialect: "postgresql" }))
+    );
+    expect(res.status).toBe(400);
+    expect(mockExplain).not.toHaveBeenCalled();
   });
 });

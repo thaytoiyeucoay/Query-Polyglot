@@ -80,4 +80,16 @@ describe("mysqlValidator", () => {
     );
     expect(result.warnings.some((w) => w.code === "PARAMETER_MISMATCH")).toBe(true);
   });
+
+  it("warns PARAMETERS_MISSING when placeholders present but parameters empty", async () => {
+    const result = await mysqlValidator.validate(
+      {
+        dialect: "mysql",
+        query: "SELECT * FROM users WHERE name LIKE ? AND MONTH(birth_date) = ?",
+        parameters: [],
+      },
+      ctx
+    );
+    expect(result.warnings.some((w) => w.code === "PARAMETERS_MISSING")).toBe(true);
+  });
 });

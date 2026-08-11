@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useMemo } from "react";
-import type { Dialect } from "@/shared/types";
+import type { Dialect, TranslationContext, TranslationMode } from "@/shared/types";
 import styles from "./translation-form.module.css";
 
 const MAX_DIALECTS = 5;
@@ -17,16 +17,17 @@ const DIALECT_OPTIONS: { value: Dialect; label: string }[] = [
   { value: "cypher", label: "Cypher" },
 ];
 
+export type FormInput = {
+  mode: TranslationMode | "explain";
+  prompt?: string;
+  sourceDialect?: Dialect;
+  sourceQuery?: string;
+  dialects?: Dialect[];
+  context?: TranslationContext;
+};
+
 type Props = {
-  onSubmit: (input: {
-    prompt: string;
-    dialects: Dialect[];
-    context?: {
-      sqlSchema?: Record<string, Record<string, string>>;
-      sampleInput?: string;
-      timezone?: string;
-    };
-  }) => void;
+  onSubmit: (input: FormInput) => void;
   loading: boolean;
   onCancel: () => void;
 };
@@ -54,8 +55,22 @@ function validateSchemaJson(text: string): SchemaValidation {
   }
 }
 
+const SOURCE_PLACEHOLDER: Partial<Record<Dialect, string>> = {
+  postgresql: "VD: SELECT * FROM users WHERE email LIKE $1",
+  mysql: "VD: SELECT * FROM users WHERE email LIKE ?",
+  "javascript-regex": "VD: [a-z]+@example\\.com  (không kèm dấu / và cờ)",
+  ripgrep: "VD: TODO\\(.*\\)",
+  jq: 'VD: .users[] | select(.active == true) | .email',
+  cypher: "VD: MATCH (u:User)-[:KNOWS]->(f) WHERE u.active = true RETURN f",
+  elasticsearch: 'VD: {"query":{"match":{"email":"example.com"}}}',
+  mongodb: 'VD: {"email":{"$regex":"@example\\.com$"},"active":true}',
+};
+
 export function TranslationForm({ onSubmit, loading, onCancel }: Props) {
+  const [mode, setMode] = useState<TranslationMode | "explain">("nl");
   const [prompt, setPrompt] = useState("");
+  const [sourceDialect, setSourceDialect] = useState<Dialect>("postgresql");
+  const [sourceQuery, setSourceQuery] = useState("");
   const [selectedDialects, setSelectedDialects] = useState<Dialect[]>([
     "postgresql",
     "javascript-regex",
@@ -67,74 +82,173 @@ export function TranslationForm({ onSubmit, loading, onCancel }: Props) {
   const [showContext, setShowContext] = useState(false);
 
   const schemaValidation = useMemo(() => validateSchemaJson(schemaText), [schemaText]);
-  const atMax = selectedDialects.length >= MAX_DIALECTS;
 
-  const toggleDialect = useCallback((dialect: Dialect) => {
-    setSelectedDialects((prev) => {
-      if (prev.includes(dialect)) {
-        return prev.filter((d) => d !== dialect);
-      }
-      if (prev.length >= MAX_DIALECTS) return prev;
-      return [...prev, dialect];
-    });
-  }, []);
+  const effectiveDialects = useMemo(
+    () => (mode === "query" ? selectedDialects.filter((d) => d !== sourceDialect) : selectedDialects),
+    [mode, selectedDialects, sourceDialect]
+  );
+  const atMax = effectiveDialects.length >= MAX_DIALECTS;
+
+  const toggleDialect = useCallback(
+    (dialect: Dialect) => {
+      setSelectedDialects((prev) => {
+        if (prev.includes(dialect)) {
+          return prev.filter((d) => d !== dialect);
+        }
+        const current = mode === "query" ? prev.filter((d) => d !== sourceDialect) : prev;
+        if (current.length >= MAX_DIALECTS) return prev;
+        return [...prev, dialect];
+      });
+    },
+    [mode, sourceDialect]
+  );
+
+  const buildContext = useCallback((): TranslationContext | undefined => {
+    const context: TranslationContext = {};
+    if (sampleInput.trim()) context.sampleInput = sampleInput.trim();
+    if (timezone.trim()) context.timezone = timezone.trim();
+    if (schemaText.trim() && schemaValidation.status === "valid") {
+      context.sqlSchema = JSON.parse(schemaText);
+    }
+    return Object.keys(context).length > 0 ? context : undefined;
+  }, [sampleInput, timezone, schemaText, schemaValidation]);
+
+  const canSubmit =
+    mode === "nl"
+      ? prompt.trim().length > 0 && effectiveDialects.length > 0
+      : mode === "explain"
+        ? sourceQuery.trim().length > 0
+        : sourceQuery.trim().length > 0 && effectiveDialects.length > 0;
 
   const handleSubmit = useCallback(
     (e: React.FormEvent) => {
       e.preventDefault();
-      if (!prompt.trim() || selectedDialects.length === 0) return;
+      if (!canSubmit) return;
 
-      const context: {
-        sqlSchema?: Record<string, Record<string, string>>;
-        sampleInput?: string;
-        timezone?: string;
-      } = {};
-
-      if (sampleInput.trim()) context.sampleInput = sampleInput.trim();
-      if (timezone.trim()) context.timezone = timezone.trim();
-
-      if (schemaText.trim() && schemaValidation.status === "valid") {
-        context.sqlSchema = JSON.parse(schemaText);
+      if (mode === "query") {
+        onSubmit({
+          mode,
+          sourceDialect,
+          sourceQuery: sourceQuery.trim(),
+          dialects: effectiveDialects,
+          context: buildContext(),
+        });
+      } else if (mode === "explain") {
+        onSubmit({
+          mode,
+          sourceDialect,
+          sourceQuery: sourceQuery.trim(),
+        });
+      } else {
+        onSubmit({
+          mode,
+          prompt: prompt.trim(),
+          dialects: effectiveDialects,
+          context: buildContext(),
+        });
       }
-
-      onSubmit({
-        prompt: prompt.trim(),
-        dialects: selectedDialects,
-        context: Object.keys(context).length > 0 ? context : undefined,
-      });
     },
-    [prompt, selectedDialects, sampleInput, timezone, schemaText, schemaValidation, onSubmit]
+    [mode, prompt, sourceDialect, sourceQuery, effectiveDialects, canSubmit, buildContext, onSubmit]
   );
 
   return (
     <form className={styles.form} onSubmit={handleSubmit}>
-      <div className={styles.field}>
-        <label htmlFor="prompt" className={styles.label}>
-          Yêu cầu bằng ngôn ngữ tự nhiên
-        </label>
-        <textarea
-          id="prompt"
-          className={styles.textarea}
-          value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
-          placeholder="VD: Tìm các user có email thuộc example.com được tạo trong 30 ngày gần nhất"
-          rows={3}
-          maxLength={4000}
-          required
-        />
+      <div className={styles.modeSwitch} role="tablist" aria-label="Chế độ nhập">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === "nl"}
+          className={`${styles.modeBtn} ${mode === "nl" ? styles.modeBtnActive : ""}`}
+          onClick={() => setMode("nl")}
+        >
+          Ngôn ngữ tự nhiên
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === "query"}
+          className={`${styles.modeBtn} ${mode === "query" ? styles.modeBtnActive : ""}`}
+          onClick={() => setMode("query")}
+        >
+          Từ query có sẵn
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === "explain"}
+          className={`${styles.modeBtn} ${mode === "explain" ? styles.modeBtnActive : ""}`}
+          onClick={() => setMode("explain")}
+        >
+          Giải thích query
+        </button>
       </div>
 
+      {mode === "nl" ? (
+        <div className={styles.field}>
+          <label htmlFor="prompt" className={styles.label}>
+            Yêu cầu bằng ngôn ngữ tự nhiên
+          </label>
+          <textarea
+            id="prompt"
+            className={styles.textarea}
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+            placeholder="VD: Tìm các user có email thuộc example.com được tạo trong 30 ngày gần nhất"
+            rows={3}
+            maxLength={4000}
+            required
+          />
+        </div>
+      ) : (
+        <>
+          <div className={styles.field}>
+            <label htmlFor="sourceDialect" className={styles.label}>
+              Dialect nguồn
+            </label>
+            <select
+              id="sourceDialect"
+              className={styles.select}
+              value={sourceDialect}
+              onChange={(e) => setSourceDialect(e.target.value as Dialect)}
+            >
+              {DIALECT_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className={styles.field}>
+            <label htmlFor="sourceQuery" className={styles.label}>
+              Truy vấn nguồn
+            </label>
+            <textarea
+              id="sourceQuery"
+              className={`${styles.textarea} ${styles.textareaMono}`}
+              value={sourceQuery}
+              onChange={(e) => setSourceQuery(e.target.value)}
+              placeholder={SOURCE_PLACEHOLDER[sourceDialect] ?? "Dán truy vấn nguồn vào đây"}
+              rows={4}
+              maxLength={8000}
+              required
+            />
+          </div>
+        </>
+      )}
+
+      {mode !== "explain" && (
       <fieldset className={styles.fieldset}>
         <legend className={styles.label}>
-          Dialect{" "}
+          Dialect đích{" "}
           <span className={styles.dialectCount}>
-            {selectedDialects.length}/{MAX_DIALECTS}
+            {effectiveDialects.length}/{MAX_DIALECTS}
           </span>
         </legend>
         <div className={styles.dialectRow}>
           {DIALECT_OPTIONS.map((opt) => {
-            const isSelected = selectedDialects.includes(opt.value);
-            const isDisabled = loading || (atMax && !isSelected);
+            const isSelected = effectiveDialects.includes(opt.value);
+            const isSource = mode === "query" && opt.value === sourceDialect;
+            const isDisabled = loading || isSource || (atMax && !isSelected);
             return (
               <label
                 key={opt.value}
@@ -152,7 +266,10 @@ export function TranslationForm({ onSubmit, loading, onCancel }: Props) {
           })}
         </div>
       </fieldset>
+      )}
 
+      {mode !== "explain" && (
+        <>
       <button
         type="button"
         className={styles.contextToggle}
@@ -212,14 +329,22 @@ export function TranslationForm({ onSubmit, loading, onCancel }: Props) {
           </div>
         </div>
       )}
+        </>
+      )}
 
       <div className={styles.actions}>
         <button
           type="submit"
           className={styles.submitBtn}
-          disabled={loading || !prompt.trim() || selectedDialects.length === 0}
+          disabled={loading || !canSubmit}
         >
-          {loading ? "Đang dịch..." : "Dịch"}
+          {loading
+            ? "Đang xử lý..."
+            : mode === "query"
+              ? "Dịch chéo"
+              : mode === "explain"
+                ? "Giải thích"
+                : "Dịch"}
         </button>
         {loading && (
           <button type="button" className={styles.cancelBtn} onClick={onCancel}>

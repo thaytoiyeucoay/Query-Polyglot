@@ -120,7 +120,14 @@ export const postgresqlValidator: DialectValidator<PostgresqlOutput> = {
 
     const stripped = stripStringLiterals(query);
     const placeholderCount = (stripped.match(/\$\d+/g) ?? []).length;
-    if (placeholderCount > 0 && output.parameters.length !== placeholderCount) {
+    if (placeholderCount > 0 && output.parameters.length === 0) {
+      warnings.push({
+        code: "PARAMETERS_MISSING",
+        message:
+          "Các mốc $1, $2... là placeholder tham số — mảng parameters hiện trống nên giá trị cụ thể chưa được điền. Kết quả chưa đầy đủ.",
+        path: "parameters",
+      });
+    } else if (placeholderCount > 0 && output.parameters.length !== placeholderCount) {
       warnings.push({
         code: "PARAMETER_MISMATCH",
         message: `Tìm thấy ${placeholderCount} placeholder nhưng chỉ có ${output.parameters.length} tham số`,

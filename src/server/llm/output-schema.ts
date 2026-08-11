@@ -22,7 +22,7 @@ const javascriptRegexSchema = z.object({
 const postgresqlSchema = z.object({
   dialect: z.literal("postgresql"),
   query: z.string().min(1).max(MAX_QUERY_LENGTH),
-  parameters: z.array(scalarParam).max(MAX_PARAMETERS).default([]),
+  parameters: z.array(scalarParam).max(MAX_PARAMETERS),
 });
 
 const ripgrepSchema = z.object({
@@ -49,7 +49,7 @@ const mongodbSchema = z.object({
 const mysqlSchema = z.object({
   dialect: z.literal("mysql"),
   query: z.string().min(1).max(MAX_QUERY_LENGTH),
-  parameters: z.array(scalarParam).max(MAX_PARAMETERS).default([]),
+  parameters: z.array(scalarParam).max(MAX_PARAMETERS),
 });
 
 const jqSchema = z.object({
@@ -62,27 +62,24 @@ const cypherSchema = z.object({
   query: z.string().min(1).max(MAX_QUERY_LENGTH),
 });
 
+export const translationOutputSchema = z.discriminatedUnion("dialect", [
+  javascriptRegexSchema,
+  postgresqlSchema,
+  ripgrepSchema,
+  elasticsearchSchema,
+  mongodbSchema,
+  mysqlSchema,
+  jqSchema,
+  cypherSchema,
+]);
+
 export const llmOutputSchema = z.object({
   normalizedIntent: z.string().min(1).max(MAX_INTENT_LENGTH),
   assumptions: z
     .array(z.string().max(MAX_ASSUMPTION_LENGTH))
     .max(MAX_ASSUMPTIONS)
     .default([]),
-  translations: z
-    .array(
-      z.discriminatedUnion("dialect", [
-        javascriptRegexSchema,
-        postgresqlSchema,
-        ripgrepSchema,
-        elasticsearchSchema,
-        mongodbSchema,
-        mysqlSchema,
-        jqSchema,
-        cypherSchema,
-      ])
-    )
-    .min(1)
-    .max(8),
+  translations: z.array(translationOutputSchema).min(1).max(8),
 });
 
 export type LlmOutput = z.infer<typeof llmOutputSchema>;

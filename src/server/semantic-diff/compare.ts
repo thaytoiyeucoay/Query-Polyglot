@@ -10,20 +10,58 @@ const SQL_DIALECTS: Dialect[] = ["postgresql", "mysql"];
 const NOSQL_DIALECTS: Dialect[] = ["elasticsearch", "mongodb"];
 const JSON_DIALECTS: Dialect[] = ["jq", "elasticsearch", "mongodb"];
 
+const DIALECT_LABELS: Record<Dialect, string> = {
+  "javascript-regex": "JavaScript Regex",
+  postgresql: "PostgreSQL",
+  ripgrep: "ripgrep",
+  elasticsearch: "Elasticsearch",
+  mongodb: "MongoDB",
+  mysql: "MySQL",
+  jq: "jq",
+  cypher: "Cypher",
+};
+
+const STRUCTURAL_CAPS: Capability[] = [
+  "join",
+  "graph_traversal",
+  "lookbehind",
+  "backreferences",
+  "parameterized_query",
+  "aggregation",
+];
+
+const CONCEPT_CODES: Partial<Record<Capability, string[]>> = {
+  join: ["JOIN_NOT_EXPRESSIBLE"],
+  graph_traversal: ["GRAPH_TRAVERSAL_NOT_EXPRESSIBLE"],
+  lookbehind: ["LOOKBEHIND_ENGINE_MISMATCH"],
+};
+
+const LOSS_SEVERITY: Partial<Record<Capability, "info" | "warning">> = {
+  join: "warning",
+  graph_traversal: "warning",
+  lookbehind: "warning",
+  backreferences: "warning",
+};
+
 export function computeSemanticDiff(
   translations: TranslationOutput[],
-  factsByDialect: Map<Dialect, string[]>
+  factsByDialect: Map<Dialect, string[]>,
+  source?: TranslationOutput
 ): SemanticDiffEntry[] {
   const entries: SemanticDiffEntry[] = [];
   const dialects = translations.map((t) => t.dialect);
 
-  if (dialects.length < 2) return entries;
+  if (dialects.length < 2 && !source) return entries;
 
   addContextRequiredNote(dialects, entries);
   addCapabilityGaps(dialects, entries);
   addPatternFeatureNotes(translations, factsByDialect, entries);
   addJoinNotes(translations, entries);
   addGraphNotes(translations, entries);
+
+  if (source) {
+    addSourceSpecificNotes(source, translations, entries);
+  }
 
   return entries;
 }
@@ -45,6 +83,7 @@ function addContextRequiredNote(dialects: Dialect[], entries: SemanticDiffEntry[
 }
 
 function addCapabilityGaps(dialects: Dialect[], entries: SemanticDiffEntry[]): void {
+  if (dialects.length < 2) return;
   const capabilities = Object.keys(CAPABILITY_MATRIX[dialects[0]]) as Capability[];
 
   for (const cap of capabilities) {
@@ -155,6 +194,107 @@ function addGraphNotes(translations: TranslationOutput[], entries: SemanticDiffE
         dialects: dialects.filter((d) => d !== "jq"),
         message:
           "jq dùng pipeline để biến đổi JSON từng bước. SQL và Cypher không có mô hình biến đổi theo chuỗi tương đương.",
+      });
+    }
+  }
+}
+
+function sqlQuery(o: TranslationOutput): string {
+  return o.dialect === "postgresql" || o.dialect === "mysql" ? o.query : "";
+}
+
+function regexPattern(o: TranslationOutput): string {
+  return o.dialect === "javascript-regex" ? o.pattern : "";
+}
+
+function cypherQuery(o: TranslationOutput): string {
+  return o.dialect === "cypher" ? o.query : "";
+}
+
+function sourceUses(cap: Capability, source: TranslationOutput): boolean {
+  switch (cap) {
+    case "join":
+      return /\bjoin\b/i.test(sqlQuery(source));
+    case "graph_traversal":
+      return /-\[.*\]->|<-\[.*\]-|-\[.*\]-/.test(cypherQuery(source));
+    case "lookbehind":
+      return /\(\?<[=!]/.test(regexPattern(source));
+    case "backreferences":
+      return /\\[1-9]/.test(regexPattern(source));
+    case "parameterized_query":
+      return /\$\d+/.test(sqlQuery(source)) || /\?/.test(sqlQuery(source));
+    case "aggregation": {
+      if (/\bgroup\s+by\b|\bcount\s*\(|\bsum\s*\(|\bavg\s*\(|\bmin\s*\(|\bmax\s*\(/i.test(sqlQuery(source))) {
+        return true;
+      }
+      if (source.dialect === "elasticsearch") {
+        return "aggs" in source.query || "aggregations" in source.query;
+      }
+      return false;
+    }
+    default:
+      return false;
+  }
+}
+
+const LOSS_MESSAGE: Record<Capability, (src: string, dst: string) => string> = {
+  join: (src, dst) =>
+    `Truy vấn nguồn (${src}) dùng JOIN để kết hợp nhiều nguồn dữ liệu; bản ${dst} không biểu diễn được join nên phần kết hợp này bị mất hoặc chỉ còn xấp xỉ.`,
+  graph_traversal: (src, dst) =>
+    `Truy vấn nguồn (${src}) duyệt quan hệ đồ thị giữa các node; ${dst} không có khái niệm duyệt đồ thị nên phần này không thể chuyển sang.`,
+  lookbehind: (src, dst) =>
+    `Pattern nguồn (${src}) dùng lookbehind; engine mặc định của ${dst} không hỗ trợ lookbehind (cần --pcre2 ở ripgrep).`,
+  backreferences: (src, dst) =>
+    `Pattern nguồn (${src}) dùng backreference tới nhóm đã capture; ${dst} không hỗ trợ backreference.`,
+  parameterized_query: (src, dst) =>
+    `Truy vấn nguồn (${src}) tách tham số ra khỏi câu lệnh; ${dst} không có cơ chế placeholder tham số nên giá trị phải nhúng trực tiếp.`,
+  aggregation: (src, dst) =>
+    `Truy vấn nguồn (${src}) có phép tổng hợp (GROUP BY / aggregation); ${dst} không biểu diễn được phép tổng hợp tương đương.`,
+  structured_data: () => "",
+  full_text_search: () => "",
+  unicode_property: () => "",
+  file_filtering: () => "",
+  multiline: () => "",
+  case_insensitive: () => "",
+  schema_awareness: () => "",
+  nested_documents: () => "",
+  json_transformation: () => "",
+};
+
+function hasEntryForDialect(
+  entries: SemanticDiffEntry[],
+  dialect: Dialect,
+  cap: Capability
+): boolean {
+  const codes = CONCEPT_CODES[cap] ?? [];
+  const own = `SOURCE_LOSS_${cap.toUpperCase()}`;
+  return entries.some(
+    (e) => e.dialects.includes(dialect) && (codes.includes(e.code) || e.code === own)
+  );
+}
+
+function addSourceSpecificNotes(
+  source: TranslationOutput,
+  translations: TranslationOutput[],
+  entries: SemanticDiffEntry[]
+): void {
+  const srcLabel = DIALECT_LABELS[source.dialect];
+
+  for (const target of translations) {
+    if (target.dialect === source.dialect) continue;
+    const dstLabel = DIALECT_LABELS[target.dialect];
+
+    for (const cap of STRUCTURAL_CAPS) {
+      if (CAPABILITY_MATRIX[source.dialect][cap] !== "full") continue;
+      if (CAPABILITY_MATRIX[target.dialect][cap] !== "none") continue;
+      if (!sourceUses(cap, source)) continue;
+      if (hasEntryForDialect(entries, target.dialect, cap)) continue;
+
+      entries.push({
+        code: `SOURCE_LOSS_${cap.toUpperCase()}`,
+        severity: LOSS_SEVERITY[cap] ?? "info",
+        dialects: [target.dialect],
+        message: LOSS_MESSAGE[cap](srcLabel, dstLabel),
       });
     }
   }

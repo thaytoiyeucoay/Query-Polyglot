@@ -99,10 +99,36 @@ export type TranslationContext = {
   timezone?: string;
 };
 
+export type TranslationMode = "nl" | "query";
+
 export type TranslationRequest = {
-  prompt: string;
+  mode?: TranslationMode;
+  prompt?: string;
+  sourceDialect?: Dialect;
+  sourceQuery?: string;
   dialects: Dialect[];
   context?: TranslationContext;
+};
+
+export type RefineBase = {
+  mode?: TranslationMode;
+  prompt?: string;
+  sourceDialect?: Dialect;
+  sourceQuery?: string;
+  dialects: Dialect[];
+  context?: TranslationContext;
+};
+
+export type RefineRequest = {
+  mode: "refine";
+  base: RefineBase;
+  previous: {
+    normalizedIntent: string;
+    assumptions: string[];
+    translations: TranslationOutput[];
+  };
+  instruction: string;
+  refineDialects: Dialect[];
 };
 
 export type DialectResult = {
@@ -120,10 +146,13 @@ export type SemanticDiffEntry = {
 
 export type TranslationResponse = {
   requestId: string;
+  mode: TranslationMode;
   normalizedIntent: string;
   assumptions: string[];
+  source?: DialectResult;
   results: DialectResult[];
   semanticDiff: SemanticDiffEntry[];
+  refinedDialects?: Dialect[];
   meta: {
     model: string;
     retried: boolean;
@@ -137,6 +166,32 @@ export type ApiError = {
     code: string;
     message: string;
     retryable: boolean;
+  };
+};
+
+export type ExplainClause = {
+  fragment: string;
+  explanation: string;
+};
+
+export type ExplainWarning = {
+  code: string;
+  message: string;
+};
+
+export type ExplainResponse = {
+  requestId: string;
+  mode: "explain";
+  dialect: Dialect;
+  query: string;
+  validation: ValidationResult;
+  summary: string;
+  clauses: ExplainClause[];
+  warnings: ExplainWarning[];
+  assumptions: string[];
+  meta: {
+    model: string;
+    durationMs: number;
   };
 };
 

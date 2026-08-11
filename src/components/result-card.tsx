@@ -76,9 +76,10 @@ function formatOutput(result: DialectResult): string {
 
 type Props = {
   result: DialectResult;
+  tag?: string;
 };
 
-export function ResultCard({ result }: Props) {
+export function ResultCard({ result, tag }: Props) {
   const [copied, setCopied] = useState(false);
   const outputText = formatOutput(result);
   const statusClass = styles[result.validation.status] ?? "";
@@ -99,6 +100,7 @@ export function ResultCard({ result }: Props) {
         <h3 className={styles.title}>
           <span className={styles.titleDot} />
           {DIALECT_LABELS[result.dialect] ?? result.dialect}
+          {tag && <span className={styles.tag}>{tag}</span>}
         </h3>
         <span className={`${styles.badge} ${statusClass}`}>
           {STATUS_LABELS[result.validation.status] ?? result.validation.status}
